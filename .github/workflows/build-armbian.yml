@@ -125,24 +125,27 @@ jobs:
           # 不自己手写 BOOTCONFIG/BOOTSOURCE/BOOTBRANCH 等 U-Boot 相关变量
           # （这些描述的是 RK3562 SoC 通用启动流程，容易凭记忆写错导致
           # defconfig 文件名不存在）。以 Armbian 官方已验证支持的同 SoC
-          # 板子 kickpi-k3b.csc 为基底，只替换板级标识和串口/设备树这几个
+          # 板子（K3B/KICKPI K3B，RK3562）的配置文件为基底，只替换板级
+          # 标识和串口/设备树这几个
           # 真正与具体板子相关的字段，其余原样继承。
           cd /mnt/armbian-build
-          BASE_CSC="$(find . -maxdepth 4 -type f -name 'kickpi-k3b.csc' 2>/dev/null | head -n1)"
+          # 不假设确切文件名/后缀（可能是 .csc 社区支持，也可能是 .conf
+          # 官方支持），用关键字模糊匹配 config/boards/ 下的候选文件。
+          echo "搜索 config/boards/ 下含 kickpi 字样的文件："
+          find . -path '*/config/boards/*' -iname '*kickpi*' 2>/dev/null | tee /tmp/kickpi_candidates.txt
+          echo "搜索 config/boards/ 下含 k3b 字样的文件："
+          find . -path '*/config/boards/*' -iname '*k3b*' 2>/dev/null | tee -a /tmp/kickpi_candidates.txt
+          echo "搜索 config/boards/ 下含 rk3562 字样的文件（排查板子是否用别的命名）："
+          find . -path '*/config/boards/*' -iname '*rk3562*' 2>/dev/null | tee -a /tmp/kickpi_candidates.txt
+          echo "--------------------------------------------"
+          BASE_CSC="$(head -n1 /tmp/kickpi_candidates.txt)"
           if [ -z "${BASE_CSC}" ]; then
-            echo "::warning::未在常规位置找到 kickpi-k3b.csc，放宽搜索深度全仓库查找"
-            BASE_CSC="$(find . -type f -name 'kickpi-k3b.csc' 2>/dev/null | head -n1)"
-          fi
-          if [ -z "${BASE_CSC}" ]; then
-            echo "::warning::仍未找到 kickpi-k3b.csc，列出 config/boards/ 目录内容辅助排查："
-            find . -type d -iname 'boards*' -exec ls -la {} \; 2>/dev/null | head -n 100
-          fi
-          if [ ! -f "${BASE_CSC}" ]; then
-            echo "::error::未找到官方 kickpi-k3b.csc（armbian/build 仓库里应自带），无法生成板级配置"
+            echo "::error::未找到 kickpi/k3b/rk3562 相关的板级配置文件，无法生成板级配置。"
+            echo "::error::这说明该 Armbian build 版本里暂无对应板子/SoC 支持，或命名方式与预期不同。"
             exit 1
           fi
           echo "找到基底板级配置：${BASE_CSC}"
-          echo "官方 kickpi-k3b.csc 原文："
+          echo "原文："
           cat "${BASE_CSC}"
           echo "--------------------------------------------"
 
