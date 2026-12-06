@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright (c) 2022 Rockchip Electronics Co., Ltd.
+ *
+ * TL3562-MiniEVM - 移植自创龙科技（Tronlong）原厂 SDK 内核 5.10.209，
+ * 适配到 Armbian edge 分支主线内核（armbian/linux-rockchip rk-6.1-rkr7.2+）。
+ *
+ * 参考 reference/tl3562-minievm-vendor.dts 做的关键改动：
+ *  - 原厂 #include "rk3562-evb2-ddr4-v10.dtsi" / "rk3562-amp.dtsi" 在主线中
+ *    已集成进 rk3562-evb.dtsi / rk3562-linux.dtsi，这里改为主线等价 include
+ *    链（rk3562j.dtsi + rk3562-evb.dtsi + rk3562-linux.dtsi + rk3562-rk809.dtsi），
+ *    与 armbian_hz_rk3562_minievm_actions/dts/hzhy_rk3562_mini.dtsi 保持同构；
+ *  - fiq-debugger 在 6.1+ 的 rk3562-linux.dtsi 中无 label，用路径引用
+ *    &{/fiq-debugger} 替代原厂的 &fiq_debugger；
+ *  - 原厂 adc-keys0/adc-keys1 两个独立节点合并进本文件，按键 GPIO/阈值
+ *    与原厂一致（maskrom / user-key1，均挂在 saradc0）；
+ *  - LED 四个保持原厂 GPIO 不变：heartbeat(GPIO0_PA5)、disk(GPIO0_PA6)、
+ *    user-led0(GPIO4_PB1)、user-led1(GPIO4_PB7)。
+ */
+
+/dts-v1/;
+#include "rk3562j.dtsi"
+#include "rk3562-evb.dtsi"
+#include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/sensor-dev.h>
+#include "rk3562-linux.dtsi"
+#include "rk3562-rk809.dtsi"
+
+/ {
+	model = "TL3562-MiniEVM Board";
+	compatible = "tronlong,tl3562-minievm", "rockchip,rk3562";
+
+	aliases {
+		mmc0 = &sdhci;
+		mmc1 = &sdmmc0;
+	};
+
+	dc_12v: dc-12v {
+		compatible = "regulator-fixed";
+		regulator-name = "dc_12v";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <12000000>;
+		regulator-max-microvolt = <12000000>;
+	};
+
+	vcc5v0_sys: vcc5v0-sys {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_sys";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&dc_12v>;
+	};
+
+	vcc5v0_usb: vcc5v0-usb {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usb";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&dc_12v>;
+	};
+
+	/* USB0 OTG 供电：原厂 GPIO0_PB0，高电平有效 */
+	vcc5v0_usb_otg: vcc5v0-usb-otg {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usb_otg";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&gpio0 RK_PB0 GPIO_ACTIVE_HIGH>;
+		vin-supply = <&vcc5v0_usb>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&usb0_otg_pwren>;
+	};
+
+	vcc3v3_sys: vcc-sys {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3_sys";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		vin-supply = <&dc_12v>;
+	};
+
+	/* NPU 电压由 pwm3 调节（原厂 dts：&vdd_npu { pwms = <&pwm3 ...>; }） */
+	vdd_npu: vdd-npu {
+		compatible = "pwm-regulator";
+		pwms = <&pwm3 0 5000 1>;
+		regulator-name = "vdd_npu";
+		regulator-min-microvolt = <800000>;
+		regulator-max-microvolt = <1100000>;
+		regulator-init-microvolt = <900000>;
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-settling-time-up-us = <250>;
+		pwm-supply = <&vcc5v0_sys>;
+		status = "okay";
+	};
+
+	/* 原厂板上无 WiFi/BT 模组，保持关闭 */
+	wireless-bluetooth {
+		compatible = "bluetooth-platdata";
+		status = "disabled";
+	};
+
+	/* ADC 按键：maskrom + user-key1，阈值与原厂一致 */
+	adc_keys0: adc-keys0 {
+		compatible = "adc-keys";
+		io-channels = <&saradc0 0>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <100>;
+
+		user_key@2 {
+			label = "maskrom";
+			linux,code = <KEY_PROG1>;
+			press-threshold-microvolt = <1750>;
+		};
+	};
+
+	adc_keys1: adc-keys1 {
+		compatible = "adc-keys";
+		io-channels = <&saradc0 1>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <100>;
+
+		user_key@0 {
+			label = "user-key1";
+			linux,code = <KEY_PROG1>;
+			press-threshold-microvolt = <1750>;
+		};
+	};
+
+	/* 四个板载 LED，GPIO 与原厂 dts 一致 */
+	leds: leds {
+		compatible = "gpio-leds";
+
+		som_led0 {
+			label = "heartbeat";
+			gpios = <&gpio0 RK_PA5 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "heartbeat";
+			default-state = "off";
+		};
+
+		som_led1 {
+			label = "disk";
+			gpios = <&gpio0 RK_PA6 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "mmc0";
+			default-state = "off";
+		};
+
+		user_led0 {
+			label = "user-led0";
+			gpios = <&gpio4 RK_PB1 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "default-on";
+			default-state = "off";
+		};
+
+		user_led1 {
+			label = "user-led1";
+			gpios = <&gpio4 RK_PB7 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "default-on";
+			default-state = "off";
+		};
+	};
+};
+
+/* 6.1+ 内核 rk3562-linux.dtsi 的 fiq-debugger 节点无 label，用路径引用 */
+&{/fiq-debugger} {
+	rockchip,baudrate = <115200>;
+};
+
+&i2c2 {
+	status = "disabled";
+};
+
+&pwm5 {
+	status = "disabled";
+};
+
+&pinctrl {
+	usb0 {
+		usb0_otg_pwren: usb0-otg-pwren {
+			rockchip,pins = <0 RK_PB0 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
