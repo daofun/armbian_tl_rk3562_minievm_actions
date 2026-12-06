@@ -92,12 +92,32 @@ jobs:
           docker-images: true
           swap-storage: true
 
+      - name: 准备 /mnt 数据盘目录权限
+        run: |
+          # ubuntu-24.04 runner 上 /mnt 挂载的大盘默认属主不是当前用户，
+          # 直接 git clone 到不存在的子目录会因为无法创建 worktree 而报
+          # "Permission denied"。这里先建好目录并把属主改成当前用户。
+          sudo mkdir -p /mnt/armbian-build
+          sudo chown -R "$(id -u):$(id -g)" /mnt/armbian-build
+
       - name: 克隆 Armbian build 框架
         run: |
+          set -eo pipefail
           git clone --depth=1 \
             --branch "${{ inputs.armbian_branch }}" \
             "https://github.com/${{ inputs.armbian_repo }}.git" \
-            /mnt/armbian-build
+            /mnt/armbian-build || {
+              rc=$?
+              echo "clone 失败（exit=$rc），尝试清空目录后重试一次（有时是 mkdir 残留的空目录导致 git 判断非空报错）"
+              sudo rm -rf /mnt/armbian-build
+              sudo mkdir -p /mnt/armbian-build
+              sudo chown -R "$(id -u):$(id -g)" /mnt/armbian-build
+              git clone --depth=1 \
+                --branch "${{ inputs.armbian_branch }}" \
+                "https://github.com/${{ inputs.armbian_repo }}.git" \
+                /mnt/armbian-build
+            }
+          ls -la /mnt/armbian-build | head -5
 
       - name: 注入自定义板级配置（tl3562-minievm）
         run: |
