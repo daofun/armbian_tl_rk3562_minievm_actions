@@ -127,11 +127,21 @@ jobs:
           # defconfig 文件名不存在）。以 Armbian 官方已验证支持的同 SoC
           # 板子 kickpi-k3b.csc 为基底，只替换板级标识和串口/设备树这几个
           # 真正与具体板子相关的字段，其余原样继承。
-          BASE_CSC="/mnt/armbian-build/config/boards/kickpi-k3b.csc"
+          cd /mnt/armbian-build
+          BASE_CSC="$(find . -maxdepth 4 -type f -name 'kickpi-k3b.csc' 2>/dev/null | head -n1)"
+          if [ -z "${BASE_CSC}" ]; then
+            echo "::warning::未在常规位置找到 kickpi-k3b.csc，放宽搜索深度全仓库查找"
+            BASE_CSC="$(find . -type f -name 'kickpi-k3b.csc' 2>/dev/null | head -n1)"
+          fi
+          if [ -z "${BASE_CSC}" ]; then
+            echo "::warning::仍未找到 kickpi-k3b.csc，列出 config/boards/ 目录内容辅助排查："
+            find . -type d -iname 'boards*' -exec ls -la {} \; 2>/dev/null | head -n 100
+          fi
           if [ ! -f "${BASE_CSC}" ]; then
             echo "::error::未找到官方 kickpi-k3b.csc（armbian/build 仓库里应自带），无法生成板级配置"
             exit 1
           fi
+          echo "找到基底板级配置：${BASE_CSC}"
           echo "官方 kickpi-k3b.csc 原文："
           cat "${BASE_CSC}"
           echo "--------------------------------------------"
