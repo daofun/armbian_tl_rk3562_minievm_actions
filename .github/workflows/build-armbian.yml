@@ -120,11 +120,59 @@ jobs:
           ls -la /mnt/armbian-build | head -5
 
       - name: 注入自定义板级配置（tl3562-minievm）
+        if: inputs.board == 'tl3562-minievm'
         run: |
-          install -m 0644 board/tl3562-minievm.csc \
-            /mnt/armbian-build/config/boards/tl3562-minievm.csc
-          echo "已注入板级配置："
-          ls -l /mnt/armbian-build/config/boards/tl3562-minievm.csc
+          # 不自己手写 BOOTCONFIG/BOOTSOURCE/BOOTBRANCH 等 U-Boot 相关变量
+          # （这些描述的是 RK3562 SoC 通用启动流程，容易凭记忆写错导致
+          # defconfig 文件名不存在）。以 Armbian 官方已验证支持的同 SoC
+          # 板子 kickpi-k3b.csc 为基底，只替换板级标识和串口/设备树这几个
+          # 真正与具体板子相关的字段，其余原样继承。
+          BASE_CSC="/mnt/armbian-build/config/boards/kickpi-k3b.csc"
+          if [ ! -f "${BASE_CSC}" ]; then
+            echo "::error::未找到官方 kickpi-k3b.csc（armbian/build 仓库里应自带），无法生成板级配置"
+            exit 1
+          fi
+          echo "官方 kickpi-k3b.csc 原文："
+          cat "${BASE_CSC}"
+          echo "--------------------------------------------"
+
+          python3 - "${BASE_CSC}" <<'PYEOF'
+          import re, sys, pathlib
+
+          base_csc = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+
+          replacements = {
+              "BOARD_NAME": '"TL3562 MiniEVM"',
+              "BOARD_VENDOR": '"tronlong"',
+              "BOOT_FDT_FILE": '"rockchip/rk3562-evb2-v10.dtb"',
+              "SERIALCON": '"ttyS0"',
+          }
+          out = base_csc
+          # Armbian 按 "post_family_config__${BOARD}" 这种命名约定调用板级
+          # hook 函数；BOARD 已经从 kickpi-k3b 变成 tl3562-minievm，必须把
+          # 官方 csc 里所有 "__kickpi-k3b" 形式的函数名同步改掉，否则这些
+          # hook（里面可能设置了 BOOTCONFIG 等关键变量）根本不会被调用到。
+          out = out.replace("__kickpi-k3b", "__tl3562-minievm")
+          for key, value in replacements.items():
+              pattern = re.compile(rf'^{key}=.*$', re.MULTILINE)
+              line = f"{key}={value}"
+              out = pattern.sub(line, out) if pattern.search(out) else out + f"\n{line}"
+
+          header = (
+              "# =============================================================================\n"
+              "# TL3562-MiniEVM board config — generated from Armbian's official kickpi-k3b.csc\n"
+              "# (same RK3562 SoC) by the build workflow. Only BOARD_NAME/BOARD_VENDOR/\n"
+              "# BOOT_FDT_FILE/SERIALCON were overridden; U-Boot related vars (BOOTCONFIG,\n"
+              "# BOOTSOURCE, BOOTBRANCH, BOOT_SCENARIO, ...) are kept as-is from kickpi-k3b.\n"
+              "# =============================================================================\n"
+          )
+          dest = pathlib.Path("/mnt/armbian-build/config/boards/tl3562-minievm.csc")
+          dest.write_text(header + out, encoding="utf-8")
+          print(f"已生成：{dest}")
+          PYEOF
+
+          echo "生成结果："
+          cat /mnt/armbian-build/config/boards/tl3562-minievm.csc
 
       - name: 生成并注入板级设备树的内核补丁
         if: hashFiles('dts/*.dts', 'dts/*.dtsi') != ''

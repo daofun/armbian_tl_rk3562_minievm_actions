@@ -1,13 +1,26 @@
 # =============================================================================
 # TL3562-MiniEVM 板级配置（社区支持 .csc —— 无官方维护者，自行验证）
 #
+# 本文件由 GitHub Actions 工作流在编译前，基于 Armbian 官方已验证支持的
+# kickpi-k3b.csc（armbian/build 仓库自带，同为 RK3562 SoC）动态生成：
+# 工作流会读取官方 kickpi-k3b.csc 的真实内容，只替换 BOARD_NAME /
+# BOARD_VENDOR / BOOT_FDT_FILE / SERIALCON 这几个真正与具体板子相关的字段，
+# U-Boot 相关的 BOOTCONFIG / BOOTSOURCE / BOOTBRANCH / BOOT_SCENARIO 等变量
+# 全部保留官方 kickpi-k3b 的原样配置 —— 这些变量描述的是 RK3562 SoC 通用的
+# 启动流程，和具体板子的外设（LED/按键/网口等）无关，照抄官方已验证过的值
+# 风险最低。
+#
+# 本文件本身只是一个占位/说明版本，仓库里保留它方便你在不跑 CI 的情况下
+# 看到我们打算覆盖哪些字段；实际参与编译的 .csc 是工作流在
+# "生成最终板级配置" 这一步，用 config/boards/kickpi-k3b.csc 为基底动态
+# patch 出来、写到 armbian-build/config/boards/tl3562-minievm.csc 的版本。
+#
 # 硬件事实（来自创龙科技 Tronlong 原厂资料分析）：
 #   - SoC      : Rockchip RK3562（四核 Cortex-A53 + Mali-G52）
 #   - 原厂板型 : TL3562-MiniEVM（核心板 SOM-TL3562，评估底板 TL3562-MiniEVM）
 #   - 原厂内核 : Rockchip BSP Linux 5.10.209（Android bootimg 打包）
 #   - 原厂 U-Boot: Rockchip fork 2017.09
-#   - 调试串口 : UART2，与原厂 fiq-debugger 节点一致（厂家 dts 中
-#                &uart2 pinctrl-0 = uart2m0_xfer; status = okay）
+#   - 调试串口 : UART2，与原厂 fiq-debugger 节点一致
 #   - 存储节点 : eMMC = sdhci(mmc0)，SD = sdmmc0(mmc1)，SDIO(mmc2) 原厂已禁用
 #   - 网口     : 双网口 —— gmac0（RGMII，外接 PHY@0）+ gmac1（RMII，外接 PHY@0）
 #   - LED      : heartbeat(GPIO0_PA5) / disk(GPIO0_PA6，mmc0 trigger) /
@@ -17,16 +30,14 @@
 #   - USB      : USB2.0 OTG + USB3.0（usbdrd_dwc3, otg 模式，经 vcc5v0_usb_otg
 #                GPIO0_PB0 控制供电）
 #
-#   > 原厂板级设备树反编译结果见 reference/tl3562-minievm-vendor.dts，
-#     是后续移植/核对对外设（LED、按键、双网口、USB 供电 GPIO 等）的重要参考。
+#   > 原厂板级设备树反编译结果见 reference/tl3562-minievm-vendor.dts。
 #
 # 软件选型（与 armbian_hz_rk3562_minievm_actions 保持一致架构）：
-#   - 内核     : edge 分支 = 最新主线（rk35xx 家族 edge 无私有补丁，
-#                纯 mainline，含 rk3562-evb2-v10.dtb）
-#   - U-Boot   : 主线 v2026.07 + binman 打包（沿用 KICKPI K3B 方案，
-#                K3B 是 Armbian 官方支持的首款 RK3562 板，同 SoC）
+#   - 内核     : edge 分支 = 最新主线（rk35xx 家族 edge 无私有补丁，纯 mainline）
+#   - U-Boot   : 继承 kickpi-k3b 官方已验证的 BOOTCONFIG/BOOTSOURCE/BOOTBRANCH
+#                （同 SoC，与具体板子外设无关，不自行猜测文件名）
 #
-# 注意：内核 DTB 使用主线官方 Rockchip EVB2（调试口为 UART0/ttyS0）。
+# 注意：内核 DTB 默认用主线官方 Rockchip EVB2（调试口为 UART0/ttyS0）。
 # 若你的板子只引出了 UART2，首次启动时串口可能无输出 —— 系统大概率
 # 仍在正常运行，可通过网线 SSH 登录验证，或按 README「进阶定制」
 # 换成自己移植的 DTS。
@@ -44,25 +55,7 @@ KERNEL_TEST_TARGET="edge"
 
 # 主线内核自带的 Rockchip 官方 EVB2 设备树（同为 RK3562 EVB 类硬件）
 BOOT_FDT_FILE="rockchip/rk3562-evb2-v10.dtb"
-
-# 主线 U-Boot + binman 打包方式（GPT 分区表，SD/eMMC 通用镜像）
-BOOT_SCENARIO="binman"
-BOOT_SOC="rk3562"
-IMAGE_PARTITION_TABLE="gpt"
 SERIALCON="ttyS0"
 
-function post_family_config__tl3562-minievm() {
-	# 启动脚本与串口控制台：ttyS0（对应主线 EVB2 DTS 的 stdout-path）
-	declare -g BOOTSCRIPT='boot-rockchip64-ttyS0.cmd:boot.cmd'
-	declare -g DEFAULT_OVERLAYS=""
-
-	display_alert "${BOARD}" "mainline u-boot overrides (via kickpi-k3b defconfig)" "info"
-	# U-Boot：主线 v2026.07，复用 KICKPI K3B 的 RK3562 defconfig
-	# （同 SoC，binman + rkbin DDR blob，与具体板子的外设无关）
-	declare -g BOOTCONFIG="kickpi-k3b-rk3562_defconfig"
-	declare -g BOOTDELAY=1
-	declare -g BOOTSOURCE="https://github.com/u-boot/u-boot.git"
-	declare -g BOOTBRANCH="tag:v2026.07"
-	declare -g BOOTPATCHDIR="v2026.07"
-	declare -g BOOTDIR="u-boot-${BOARD}"
-}
+# U-Boot 相关变量（BOOTCONFIG/BOOTSOURCE/BOOTBRANCH/BOOT_SCENARIO/BOOTSCRIPT
+# 等）不在这里手写，由工作流基于官方 kickpi-k3b.csc 动态继承，见上方说明。
